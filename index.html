@@ -90,7 +90,14 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 8px;b
 <script type="module">
 // ======================= CONFIGURACIÓN =======================
 // Pega aquí el firebaseConfig del proyecto. Si se deja vacío, la app funciona en MODO DEMO (solo este dispositivo).
-const firebaseConfig = {};  // se llena al crear el proyecto de Firebase "tesis-lista-espera"
+const firebaseConfig = {
+  apiKey: "AIzaSyBH-BM10VtawLtjmtog_ue6x5XyOc2m_6I",
+  authDomain: "tesis-lista-espera.firebaseapp.com",
+  projectId: "tesis-lista-espera",
+  storageBucket: "tesis-lista-espera.firebasestorage.app",
+  messagingSenderId: "206927335337",
+  appId: "1:206927335337:web:43b9964bdf3db8f701beb8"
+};  // se llena al crear el proyecto de Firebase "tesis-lista-espera"
 const ADMINS = ['josuetapianefrologo@gmail.com'];
 const CORTE = '2026-12-31';
 const COL = 'tesis_pacientes', LOG = 'tesis_cambios', ACC = 'tesis_acceso';
