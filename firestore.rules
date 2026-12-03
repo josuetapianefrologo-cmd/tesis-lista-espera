@@ -1,0 +1,25 @@
+rules_version = '2';
+// Reglas del proyecto de Firebase de la tesis (independiente de la lista de espera).
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function correo() { return request.auth.token.email.lower(); }
+    function firmado() { return request.auth != null && request.auth.token.email_verified == true; }
+    function rol() {
+      return exists(/databases/$(database)/documents/tesis_acceso/$(correo()))
+        ? get(/databases/$(database)/documents/tesis_acceso/$(correo())).data.rol : 'ninguno';
+    }
+    function admin()  { return firmado() && (correo() == 'josuetapianefrologo@gmail.com' || rol() == 'admin'); }
+    function editor() { return admin() || (firmado() && rol() == 'editor'); }
+    function lector() { return editor() || (firmado() && rol() == 'lector'); }
+
+    match /tesis_pacientes/{folio} {
+      allow read: if lector();
+      // nunca se aceptan identificadores directos
+      allow write: if editor() && !('nombre' in request.resource.data)
+                    && !('nss' in request.resource.data) && !('curp' in request.resource.data);
+    }
+    match /tesis_cambios/{id} { allow read: if lector(); allow create: if editor(); allow update, delete: if false; }
+    match /tesis_acceso/{mail} { allow read: if firmado() && (correo() == mail || admin()); allow write: if admin(); }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

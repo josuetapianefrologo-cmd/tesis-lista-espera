@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F2340">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Tesis · Captura lista de espera DME</title>
+<style>
+:root{--navy:#0F2340;--blue:#1F4E79;--silver:#B8C0CC;--bg:#F4F6F9;--card:#fff;--txt:#1b2430;--mut:#5d6b7a;--ok:#1e7d4f;--warn:#b26a00;--bad:#b3261e;--line:#dde3ea}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{position:sticky;top:0;z-index:5;background:var(--navy);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px}
+header h1{font-size:15px;margin:0;flex:1;font-weight:600;letter-spacing:.2px}header small{opacity:.75;font-weight:400}
+#sync{font-size:12px;padding:2px 8px;border-radius:10px;background:#ffffff22}
+nav{display:flex;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:44px;z-index:4}
+nav button{flex:1;border:0;background:none;padding:11px 4px;font-size:14px;color:var(--mut);border-bottom:3px solid transparent}
+nav button.on{color:var(--navy);border-color:var(--blue);font-weight:600}
+main{max-width:980px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,textarea{font:inherit;padding:9px 10px;border:1px solid #c4ccd6;border-radius:8px;background:#fff;width:100%;color:var(--txt)}
+input[readonly]{background:#eef1f5;color:var(--mut)}
+label{display:block;font-size:12px;color:var(--mut);margin:0 0 3px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.btn{border:0;border-radius:8px;padding:10px 14px;font:inherit;font-weight:600;background:var(--blue);color:#fff;cursor:pointer}
+.btn.sec{background:#e6ebf1;color:var(--navy)}.btn.ok{background:var(--ok)}.btn.sm{padding:6px 10px;font-size:13px}
+.list .it{display:flex;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer;background:#fff}
+.list .it:hover{background:#f7f9fc}.it .f{font-weight:700;color:var(--navy);min-width:72px}.it .m{flex:1;color:var(--mut);font-size:13px}
+.badge{display:inline-block;font-size:11px;padding:2px 7px;border-radius:10px;font-weight:600;white-space:nowrap}
+.b-PENDIENTE{background:#eceff3;color:#5d6b7a}.b-EN.PROCESO,.b-PROCESO{background:#fff2cc;color:#8a5a00}.b-COMPLETO{background:#d9f0e3;color:var(--ok)}
+.b-DEF{background:#fbe0de;color:var(--bad)}.b-TX{background:#dfeaf7;color:var(--blue)}.b-LIS{background:#eceff3;color:#444}.b-BAJA{background:#f3e8ff;color:#6b3fa0}
+.pend{background:#fff7e6;border:1px solid #f0d9a8;color:#7a4b00;border-radius:8px;padding:8px 10px;font-size:13px;margin:6px 0}
+.warn{color:var(--bad);font-size:13px;margin-top:4px}
+h2{font-size:14px;color:var(--blue);margin:4px 0 10px;text-transform:uppercase;letter-spacing:.4px}
+.kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.kpi div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px}.kpi b{display:block;font-size:22px;color:var(--navy)}
+.bar{height:8px;background:#e6ebf1;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--blue)}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+.sticky-save{position:sticky;bottom:0;background:#ffffffee;backdrop-filter:blur(4px);border-top:1px solid var(--line);padding:10px;display:flex;gap:8px;justify-content:flex-end;margin:0 -12px -12px;border-radius:0 0 10px 10px}
+.hide{display:none!important}.mut{color:var(--mut);font-size:13px}
+#login{max-width:420px;margin:60px auto;text-align:center}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:20}
+</style>
+</head>
+<body>
+<header><h1>Tesis · Lista de espera DME <small>UMAE HE1 CMNB</small></h1><span id="sync">…</span><button id="salir" class="btn sec sm hide">Salir</button></header>
+<nav id="nav" class="hide"><button data-v="lista" class="on">Pacientes</button><button data-v="resumen">Resumen</button><button data-v="ajustes">Ajustes</button></nav>
+<main>
+  <div id="login" class="card hide">
+    <h2>Captura de datos de la tesis</h2>
+    <p class="mut">Mortalidad en lista de espera de trasplante renal de donador fallecido (2016–2025). Solo personal autorizado.</p>
+    <button class="btn" id="btnLogin">Entrar con Google</button>
+    <p class="warn hide" id="noAcceso">Tu correo no tiene acceso. Pide al investigador que te agregue.</p>
+  </div>
+
+  <section id="v-lista" class="hide">
+    <div class="card">
+      <div class="grid">
+        <div><label>Buscar folio o ID de lista</label><input id="q" placeholder="LE-0123 o 158552" inputmode="search"></div>
+        <div><label>Estado de captura</label><select id="fEstado"><option value="">Todos</option><option>PENDIENTE</option><option>EN PROCESO</option><option>COMPLETO</option></select></div>
+        <div><label>Desenlace</label><select id="fDes"><option value="">Todos</option></select></div>
+        <div><label>Año de inscripción</label><select id="fAnio"><option value="">Todos</option></select></div>
+        <div><label>Pendientes de depuración</label><select id="fPend"><option value="">Todos</option><option value="si">Con pendientes</option><option value="no">Sin pendientes</option></select></div>
+      </div>
+      <p class="mut" id="cuenta" style="margin:8px 0 0"></p>
+    </div>
+    <div class="card list" id="lista" style="padding:0;overflow:hidden"></div>
+    <div class="row" style="justify-content:center"><button class="btn sec" id="mas">Ver más</button></div>
+  </section>
+
+  <section id="v-form" class="hide"></section>
+  <section id="v-resumen" class="hide"></section>
+
+  <section id="v-ajustes" class="hide">
+    <div class="card"><h2>Exportar para análisis</h2>
+      <p class="mut">CSV en UTF-8 con una fila por paciente (sin nombre, NSS ni CURP), listo para Excel o R.</p>
+      <div class="row"><button class="btn" id="expCsv">Descargar CSV</button><button class="btn sec" id="expJson">Respaldo JSON</button><button class="btn sec" id="expDic">Diccionario de variables</button></div>
+    </div>
+    <div class="card admin"><h2>Precarga / importar</h2>
+      <p class="mut">Carga <b>tesis_precarga.json</b>. No sobrescribe pacientes que ya estén EN PROCESO o COMPLETO.</p>
+      <input type="file" id="imp" accept=".json"><p class="mut" id="impMsg"></p>
+    </div>
+    <div class="card admin"><h2>Accesos</h2>
+      <div class="row"><input id="accMail" placeholder="correo@gmail.com" style="flex:2"><select id="accRol" style="flex:1"><option value="editor">Captura</option><option value="lector">Solo consulta</option><option value="admin">Administrador</option></select><button class="btn sm" id="accAdd">Agregar</button></div>
+      <table id="accTab" style="margin-top:8px"></table>
+    </div>
+    <div class="card"><h2>Últimos cambios</h2><table id="logTab"></table></div>
+  </section>
+</main>
+
+<script type="module">
+// ======================= CONFIGURACIÓN =======================
+// Pega aquí el firebaseConfig del proyecto. Si se deja vacío, la app funciona en MODO DEMO (solo este dispositivo).
+const firebaseConfig = {};  // se llena al crear el proyecto de Firebase "tesis-lista-espera"
+const ADMINS = ['josuetapianefrologo@gmail.com'];
+const CORTE = '2026-12-31';
+const COL = 'tesis_pacientes', LOG = 'tesis_cambios', ACC = 'tesis_acceso';
+
+// ======================= CATÁLOGOS =======================
+const CAT = {
+  sexo:['H','M'], grupo_abo:['O+','O-','A+','A-','B+','B-','AB+','AB-'],
+  residencia:['LEÓN','OTRO MUNICIPIO GTO','OTRO ESTADO'],
+  etiologia_erc:['DIABETES','HIPERTENSIÓN','GLOMERULAR','DESCONOCIDA','OTRA'], sino:['SÍ','NO'],
+  modalidad_tsr:['HD','DP','PREDIÁLISIS'],
+  desenlace:['EN LISTA AL CORTE','DEFUNCIÓN EN LISTA','TRASPLANTE','BAJA DEFINITIVA'],
+  precision_fecha:['DIA','MES (día 15 imputado)'], tipo_donador:['FALLECIDO','VIVO'],
+  causa_muerte:['CARDIOVASCULAR','INFECCIOSA','ACCESO/DIÁLISIS','OTRA','DESCONOCIDA'],
+  motivo_baja:['CAMBIO DE HOSPITAL','NO DESEA TRASPLANTE','CONTRAINDICACIÓN DEFINITIVA','SIN VIGENCIA IMSS','NO LOCALIZABLE','OTRO'],
+  fuente:['LISTA DE ESPERA','EXPEDIENTE','REGISTRO DE TRASPLANTES','RENAPO','UNIDAD DE DIÁLISIS','TRABAJO SOCIAL/FAMILIA'],
+  elegibilidad:['INCLUIDO','NO INCLUIDO: DUPLICADO','NO INCLUIDO: TRASPLANTE COMBINADO','NO INCLUIDO: MENOR DE 18','NO INCLUIDO: FUERA DE PERIODO','ELIMINADO: SIN FECHA DE INSCRIPCIÓN','ELIMINADO: SIN CURP NI NSS'],
+  estado_captura:['PENDIENTE','EN PROCESO','COMPLETO'],
+};
+// [campo, etiqueta, tipo, catálogo, sección, descripción para el diccionario]
+const F = [
+ ['folio','Folio','ro',null,'Identificación (seudónima)','Identificador del estudio; liga con la identidad solo en el archivo local del investigador'],
+ ['id_lista','ID de lista','ro',null,'Identificación (seudónima)','Número de registro en la lista de espera del servicio'],
+ ['hoja_origen','Hoja de origen','ro',null,'Identificación (seudónima)','Hoja de la lista de espera de la que proviene el registro'],
+ ['fecha_inscripcion','Fecha de inscripción','date',null,'Inscripción','Tiempo cero del seguimiento'],
+ ['fecha_nacimiento','Fecha de nacimiento','date',null,'Inscripción','Según CURP'],
+ ['edad_inscripcion','Edad a la inscripción (años)','calc',null,'Inscripción','Calculada'],
+ ['sexo','Sexo','sel','sexo','Inscripción','H = hombre, M = mujer'],
+ ['grupo_abo','Grupo sanguíneo','sel','grupo_abo','Inscripción','Sistema ABO y Rh'],
+ ['residencia','Residencia','sel','residencia','Inscripción','Categoría de residencia'],
+ ['residencia_texto','Residencia registrada','ro',null,'Inscripción','Texto tal como está en la lista'],
+ ['etiologia_erc','Etiología de la ERC','sel','etiologia_erc','Datos clínicos al registro','Según historia clínica o protocolo'],
+ ['diabetes','Diabetes','sel','sino','Datos clínicos al registro','Diagnóstico o tratamiento hipoglucemiante'],
+ ['hipertension','Hipertensión','sel','sino','Datos clínicos al registro','Diagnóstico registrado'],
+ ['cardiopatia','Cardiopatía','sel','sino','Datos clínicos al registro','Isquémica, IC o FEVI <40%, o valvulopatía significativa'],
+ ['modalidad_tsr','Modalidad de TSR','sel','modalidad_tsr','Datos clínicos al registro','Al momento de la inscripción'],
+ ['fecha_inicio_dialisis','Inicio de diálisis','date',null,'Datos clínicos al registro','Fecha de inicio de la primera diálisis'],
+ ['meses_dialisis','Meses en diálisis al registro','calc',null,'Datos clínicos al registro','Calculado'],
+ ['trasplante_previo','Trasplante previo','sel','sino','Datos clínicos al registro','Antecedente de injerto renal'],
+ ['protocolo_completo','Protocolo pretrasplante completo','sel','sino','Datos clínicos al registro','Variable descriptiva'],
+ ['fecha_protocolo_completo','Fecha de protocolo completo','date',null,'Datos clínicos al registro',''],
+ ['desenlace','Desenlace','sel','desenlace','Desenlace','Al corte del 31/12/2026'],
+ ['fecha_desenlace','Fecha del desenlace','date',null,'Desenlace','Defunción, trasplante o baja'],
+ ['precision_fecha','Precisión de la fecha','sel','precision_fecha','Desenlace','MES = solo mes y año conocidos'],
+ ['tipo_donador','Tipo de donador','sel','tipo_donador','Desenlace','Solo si TRASPLANTE'],
+ ['causa_muerte','Causa de muerte','sel','causa_muerte','Desenlace','Solo si DEFUNCIÓN'],
+ ['verificado_renapo','Verificado en RENAPO','sel','sino','Desenlace','Estado vital consultado por CURP'],
+ ['motivo_baja','Motivo de baja','sel','motivo_baja','Desenlace','Solo si BAJA DEFINITIVA'],
+ ['fuente_desenlace','Fuente del desenlace','sel','fuente','Desenlace',''],
+ ['meses_seguimiento','Meses de seguimiento','calc',null,'Desenlace','Hasta el desenlace o el corte'],
+ ['evento','Evento (riesgos competitivos)','calc',null,'Desenlace','0 censurado, 1 muerte, 2 trasplante, 3 otra baja'],
+ ['elegibilidad','Elegibilidad','sel','elegibilidad','Control','Criterios de selección del protocolo'],
+ ['estado_captura','Estado de captura','sel','estado_captura','Control',''],
+ ['observaciones','Observaciones','txt',null,'Control','Sin nombres ni datos que identifiquen al paciente'],
+];
+const EXPORT_EXTRA = ['pendientes_depuracion','actualizado_por','actualizado_en'];
+
+// ======================= UTILIDADES =======================
+const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toD = s => s ? new Date(s + 'T00:00:00') : null;
+const yrs = (a, b) => (a && b) ? Math.floor((toD(b) - toD(a)) / 31557600000) : '';
+const mos = (a, b) => (a && b) ? Math.round((toD(b) - toD(a)) / 2629800000 * 10) / 10 : '';
+function calc(p) {
+  const fin = (p.desenlace && p.desenlace !== 'EN LISTA AL CORTE' && p.fecha_desenlace) ? p.fecha_desenlace : CORTE;
+  return {
+    edad_inscripcion: yrs(p.fecha_nacimiento, p.fecha_inscripcion),
+    meses_dialisis: mos(p.fecha_inicio_dialisis, p.fecha_inscripcion),
+    meses_seguimiento: p.fecha_inscripcion ? mos(p.fecha_inscripcion, fin) : '',
+    evento: ({'DEFUNCIÓN EN LISTA':1,'TRASPLANTE':2,'BAJA DEFINITIVA':3})[p.desenlace] ?? (p.desenlace ? 0 : ''),
+  };
+}
+function avisos(p) {
+  const w = [], c = calc(p);
+  if (!p.fecha_inscripcion) w.push('Falta fecha de inscripción.');
+  if (p.fecha_inscripcion && (p.fecha_inscripcion < '2016-01-01' || p.fecha_inscripcion > '2025-12-31')) w.push('Inscripción fuera del periodo 2016–2025.');
+  if (c.edad_inscripcion !== '' && c.edad_inscripcion < 18) w.push('Menor de 18 años al registro: revisar fecha de nacimiento.');
+  if (p.desenlace && p.desenlace !== 'EN LISTA AL CORTE' && !p.fecha_desenlace) w.push('Falta la fecha del desenlace.');
+  if (p.fecha_desenlace && p.fecha_inscripcion && p.fecha_desenlace < p.fecha_inscripcion) w.push('El desenlace es anterior a la inscripción.');
+  if (p.fecha_desenlace && p.fecha_desenlace > CORTE) w.push('Desenlace posterior al corte: capturar como EN LISTA AL CORTE.');
+  if (p.desenlace === 'TRASPLANTE' && !p.tipo_donador) w.push('Falta el tipo de donador.');
+  if (p.desenlace === 'DEFUNCIÓN EN LISTA' && p.verificado_renapo !== 'SÍ') w.push('Defunción sin verificación en RENAPO.');
+  if (p.desenlace === 'BAJA DEFINITIVA' && !p.motivo_baja) w.push('Falta el motivo de baja.');
+  if (p.fecha_inicio_dialisis && p.fecha_inscripcion && p.fecha_inicio_dialisis > p.fecha_inscripcion && p.modalidad_tsr !== 'PREDIÁLISIS') w.push('Inicio de diálisis posterior a la inscripción.');
+  return w;
+}
+const faltan = p => ['fecha_inscripcion','fecha_nacimiento','sexo','grupo_abo','diabetes','cardiopatia','modalidad_tsr','desenlace','elegibilidad'].filter(k => !p[k]);
+const desBadge = d => d === 'DEFUNCIÓN EN LISTA' ? 'DEF' : d === 'TRASPLANTE' ? 'TX' : d === 'BAJA DEFINITIVA' ? 'BAJA' : 'LIS';
+function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2600); }
+function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+
+// ======================= CAPA DE DATOS =======================
+let DB = new Map(), USER = null, ROL = 'lector', api;
+const DEMO = !firebaseConfig || !firebaseConfig.apiKey;
+
+async function initDemo() {
+  const raw = (() => { try { return JSON.parse(localStorage.getItem('tesis_demo') || '{}'); } catch { return {}; } })();
+  Object.values(raw.p || {}).forEach(p => DB.set(p.folio, p));
+  const persist = () => { try { localStorage.setItem('tesis_demo', JSON.stringify({ p: Object.fromEntries(DB), log: LOGS.slice(0, 200) })); } catch (e) { toast('Sin espacio local'); } };
+  LOGS = raw.log || [];
+  USER = { email: 'demo@local' }; ROL = 'admin';
+  api = {
+    save: async (p, cambios) => { DB.set(p.folio, p); LOGS.unshift({ folio: p.folio, por: USER.email, en: new Date().toISOString(), cambios }); persist(); },
+    bulk: async arr => { arr.forEach(p => DB.set(p.folio, p)); persist(); },
+    acc: { list: async () => [], add: async () => toast('En modo demo no hay accesos'), del: async () => {} },
+    logs: async () => LOGS.slice(0, 50),
+  };
+  $('#sync').textContent = 'MODO DEMO (solo este dispositivo)';
+  start();
+}
+let LOGS = [];
+
+async function initFirebase() {
+  const V = '10.12.2';
+  const { initializeApp } = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`);
+  const A = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`);
+  const S = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-firestore.js`);
+  const app = initializeApp(firebaseConfig);
+  const auth = A.getAuth(app);
+  const db = S.initializeFirestore(app, { localCache: S.persistentLocalCache({ tabManager: S.persistentMultipleTabManager() }) });
+  A.getRedirectResult(auth).catch(() => {});
+  $('#btnLogin').onclick = () => A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(e => {
+    if (['auth/popup-blocked', 'auth/operation-not-supported-in-environment', 'auth/cancelled-popup-request'].includes(e.code)) A.signInWithRedirect(auth, new A.GoogleAuthProvider());
+    else toast(e.code || e.message); });
+  $('#salir').onclick = () => A.signOut(auth).then(() => location.reload());
+  A.onAuthStateChanged(auth, async u => {
+    if (!u) { $('#login').classList.remove('hide'); $('#sync').textContent = 'Sin sesión'; return; }
+    USER = u; const mail = u.email.toLowerCase();
+    try {
+      const a = await S.getDoc(S.doc(db, ACC, mail));
+      ROL = ADMINS.includes(mail) ? 'admin' : (a.exists() ? a.data().rol : null);
+    } catch { ROL = ADMINS.includes(mail) ? 'admin' : null; }
+    if (!ROL) { $('#login').classList.remove('hide'); $('#noAcceso').classList.remove('hide'); return; }
+    $('#login').classList.add('hide'); $('#salir').classList.remove('hide');
+    api = {
+      save: async (p, cambios) => {
+        const b = S.writeBatch(db);
+        b.set(S.doc(db, COL, p.folio), p);
+        b.set(S.doc(S.collection(db, LOG)), { folio: p.folio, por: mail, en: new Date().toISOString(), cambios });
+        b.commit().catch(e => toast('Error al guardar: ' + (e.code || e.message)));  // con caché local se confirma al reconectar
+        DB.set(p.folio, p);
+      },
+      bulk: async arr => { for (let i = 0; i < arr.length; i += 400) { const b = S.writeBatch(db); arr.slice(i, i + 400).forEach(p => b.set(S.doc(db, COL, p.folio), p)); await b.commit(); } },
+      acc: {
+        list: async () => (await S.getDocs(S.collection(db, ACC))).docs.map(d => ({ mail: d.id, ...d.data() })),
+        add: async (m, r) => S.setDoc(S.doc(db, ACC, m), { rol: r, por: mail, en: new Date().toISOString() }),
+        del: async m => S.deleteDoc(S.doc(db, ACC, m)),
+      },
+      logs: async () => (await S.getDocs(S.query(S.collection(db, LOG), S.orderBy('en', 'desc'), S.limit(50)))).docs.map(d => d.data()),
+    };
+    S.onSnapshot(S.collection(db, COL), { includeMetadataChanges: true }, snap => {
+      snap.docChanges().forEach(ch => ch.type === 'removed' ? DB.delete(ch.doc.id) : DB.set(ch.doc.id, ch.doc.data()));
+      $('#sync').textContent = snap.metadata.hasPendingWrites ? 'Guardando…' : (snap.metadata.fromCache ? 'Sin conexión (guardado en el equipo)' : 'Sincronizado');
+      if (!STARTED) start(); else if (VIEW === 'lista') renderLista(true);
+    }, e => toast('Sin permiso de lectura: ' + e.code));
+  });
+}
+
+// ======================= VISTAS =======================
+let STARTED = false, VIEW = 'lista', SHOWN = 60, CUR = null;
+function start() {
+  STARTED = true; $('#nav').classList.remove('hide');
+  document.querySelectorAll('.admin').forEach(e => e.classList.toggle('hide', ROL !== 'admin'));
+  const anios = [...new Set([...DB.values()].map(p => (p.fecha_inscripcion || '').slice(0, 4)).filter(Boolean))].sort();
+  $('#fAnio').innerHTML = '<option value="">Todos</option>' + anios.map(a => `<option>${a}</option>`).join('') + '<option value="sin">Sin fecha</option>';
+  $('#fDes').innerHTML = '<option value="">Todos</option>' + CAT.desenlace.map(a => `<option>${a}</option>`).join('') + '<option value="sin">Sin desenlace</option>';
+  show('lista');
+}
+function show(v) {
+  VIEW = v; ['lista', 'form', 'resumen', 'ajustes'].forEach(x => $('#v-' + x).classList.toggle('hide', x !== v));
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (v === 'lista') renderLista(); if (v === 'resumen') renderResumen(); if (v === 'ajustes') renderAjustes();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => show(b.dataset.v));
+['q', 'fEstado', 'fDes', 'fAnio', 'fPend'].forEach(id => $('#' + id).addEventListener('input', () => { SHOWN = 60; renderLista(); }));
+$('#mas').onclick = () => { SHOWN += 60; renderLista(true); };
+
+function filtrados() {
+  const q = $('#q').value.trim().toUpperCase(), e = $('#fEstado').value, d = $('#fDes').value, a = $('#fAnio').value, pe = $('#fPend').value;
+  return [...DB.values()].filter(p =>
+    (!q || p.folio.includes(q) || String(p.id_lista || '').includes(q)) &&
+    (!e || (p.estado_captura || 'PENDIENTE') === e) &&
+    (!d || (d === 'sin' ? !p.desenlace : p.desenlace === d)) &&
+    (!a || (a === 'sin' ? !p.fecha_inscripcion : (p.fecha_inscripcion || '').startsWith(a))) &&
+    (!pe || (pe === 'si') === ((p.pendientes_depuracion || []).length + avisos(p).length > 0))
+  ).sort((x, y) => x.folio.localeCompare(y.folio));
+}
+function renderLista(keep) {
+  const arr = filtrados(), y = keep ? window.scrollY : 0;
+  $('#cuenta').textContent = `${arr.length} de ${DB.size} pacientes`;
+  $('#lista').innerHTML = arr.slice(0, SHOWN).map(p => {
+    const np = (p.pendientes_depuracion || []).length + avisos(p).length, est = p.estado_captura || 'PENDIENTE';
+    return `<div class="it" data-f="${esc(p.folio)}"><span class="f">${esc(p.folio)}</span>
+      <span class="m">ID ${esc(p.id_lista || '—')} · ${esc((p.fecha_inscripcion || 'sin fecha').slice(0, 4))} · ${esc(p.grupo_abo || '¿ABO?')}${np ? ` · <b style="color:var(--warn)">${np} pendiente${np > 1 ? 's' : ''}</b>` : ''}</span>
+      <span class="badge b-${desBadge(p.desenlace)}">${esc(p.desenlace || 'SIN DESENLACE')}</span>
+      <span class="badge b-${est.replace(' ', '.')}">${esc(est)}</span></div>`;
+  }).join('') || '<p class="mut" style="padding:14px">Sin resultados.</p>';
+  $('#mas').classList.toggle('hide', arr.length <= SHOWN);
+  document.querySelectorAll('#lista .it').forEach(el => el.onclick = () => abrir(el.dataset.f));
+  if (keep) window.scrollTo(0, y);
+}
+
+function campo(f, p) {
+  const [k, lab, t, cat] = f, v = t === 'calc' ? calc(p)[k] : (p[k] ?? ''), ro = ROL === 'lector';
+  let inp;
+  if (t === 'ro' || t === 'calc') inp = `<input readonly value="${esc(v)}">`;
+  else if (t === 'date') inp = `<input type="date" data-k="${k}" value="${esc(v)}" ${ro ? 'disabled' : ''}>`;
+  else if (t === 'sel') inp = `<select data-k="${k}" ${ro ? 'disabled' : ''}><option value=""></option>${CAT[cat].map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+  else inp = `<textarea data-k="${k}" rows="2" ${ro ? 'disabled' : ''}>${esc(v)}</textarea>`;
+  return `<div data-box="${k}"><label>${esc(lab)}</label>${inp}</div>`;
+}
+function abrir(folio) {
+  CUR = structuredClone(DB.get(folio)); const p = CUR;
+  const secs = [...new Set(F.map(f => f[4]))];
+  const pend = (p.pendientes_depuracion || []);
+  $('#v-form').innerHTML = `<div class="card">
+    <div class="row" style="justify-content:space-between"><button class="btn sec sm" id="volver">← Lista</button>
+      <span class="mut">${p.actualizado_por ? 'Última edición: ' + esc(p.actualizado_por) + ' · ' + esc((p.actualizado_en || '').slice(0, 16).replace('T', ' ')) : 'Precargado de la lista de espera'}</span></div>
+    ${pend.length ? `<div class="pend"><b>Pendientes de la depuración:</b><br>${pend.map(esc).join('<br>')}</div>` : ''}
+    <div id="avisos"></div>
+    ${secs.map(s => `<h2 style="margin-top:14px">${esc(s)}</h2><div class="grid">${F.filter(f => f[4] === s).map(f => campo(f, p)).join('')}</div>`).join('')}
+    <div class="sticky-save">${ROL === 'lector' ? '<span class="mut">Solo consulta</span>' :
+      `<button class="btn sec" id="g1">Guardar</button><button class="btn ok" id="g2">Guardar como COMPLETO</button>`}</div></div>`;
+  show('form');
+  $('#volver').onclick = () => show('lista');
+  document.querySelectorAll('#v-form [data-k]').forEach(el => el.addEventListener('input', () => { CUR[el.dataset.k] = el.value; refrescar(); }));
+  if (ROL !== 'lector') { $('#g1').onclick = () => guardar(false); $('#g2').onclick = () => guardar(true); }
+  refrescar();
+}
+function refrescar() {
+  const p = CUR, c = calc(p);
+  ['edad_inscripcion', 'meses_dialisis', 'meses_seguimiento', 'evento'].forEach(k => { const i = document.querySelector(`[data-box="${k}"] input`); if (i) i.value = c[k]; });
+  const vis = { tipo_donador: p.desenlace === 'TRASPLANTE', causa_muerte: p.desenlace === 'DEFUNCIÓN EN LISTA', motivo_baja: p.desenlace === 'BAJA DEFINITIVA',
+    fecha_protocolo_completo: p.protocolo_completo === 'SÍ', fecha_inicio_dialisis: p.modalidad_tsr !== 'PREDIÁLISIS', meses_dialisis: p.modalidad_tsr !== 'PREDIÁLISIS' };
+  Object.entries(vis).forEach(([k, s]) => { const b = document.querySelector(`[data-box="${k}"]`); if (b) b.classList.toggle('hide', !s); });
+  const w = avisos(p);
+  $('#avisos').innerHTML = w.length ? `<div class="pend" style="background:#fdecea;border-color:#f3b8b2;color:var(--bad)">${w.map(esc).join('<br>')}</div>` : '';
+}
+async function guardar(completo) {
+  const p = CUR, prev = DB.get(p.folio) || {};
+  if (completo) {
+    const fl = faltan(p), w = avisos(p);
+    if (fl.length || w.length) { if (!confirm(`Aún hay datos por revisar:\n${[...fl.map(k => 'Falta: ' + F.find(f => f[0] === k)[1]), ...w].join('\n')}\n\n¿Guardar como COMPLETO de todos modos?`)) return; }
+    p.estado_captura = 'COMPLETO';
+  } else if (!p.estado_captura || p.estado_captura === 'PENDIENTE') p.estado_captura = 'EN PROCESO';
+  const cambios = {}; F.forEach(([k]) => { if ((prev[k] ?? '') !== (p[k] ?? '')) cambios[k] = [prev[k] ?? '', p[k] ?? '']; });
+  p.actualizado_por = USER.email; p.actualizado_en = new Date().toISOString(); if (p.origen === 'precarga') p.origen = 'precarga+captura';
+  await api.save(p, cambios); toast('Guardado'); show('lista');
+}
+
+function renderResumen() {
+  const arr = [...DB.values()], n = arr.length || 1, cnt = (k, v) => arr.filter(p => (p[k] || '') === v).length;
+  const inc = arr.filter(p => p.elegibilidad === 'INCLUIDO');
+  const comp = ['fecha_inscripcion', 'fecha_nacimiento', 'sexo', 'grupo_abo', 'etiologia_erc', 'diabetes', 'cardiopatia', 'modalidad_tsr', 'fecha_inicio_dialisis', 'desenlace', 'fecha_desenlace']
+    .map(k => [F.find(f => f[0] === k)[1], arr.filter(p => p[k]).length]);
+  $('#v-resumen').innerHTML = `<div class="card"><h2>Avance de captura</h2><div class="kpi">
+    ${CAT.estado_captura.map(e => `<div><b>${cnt('estado_captura', e) + (e === 'PENDIENTE' ? arr.filter(p => !p.estado_captura).length : 0)}</b>${e}</div>`).join('')}
+    <div><b>${inc.length}</b>Elegibles confirmados</div></div></div>
+    <div class="card"><h2>Desenlaces (preliminar)</h2><div class="kpi">${CAT.desenlace.map(d => `<div><b>${cnt('desenlace', d)}</b>${d}</div>`).join('')}<div><b>${cnt('desenlace', '')}</b>Sin desenlace</div></div></div>
+    <div class="card"><h2>Completitud por variable</h2><table>${comp.map(([l, v]) => `<tr><td>${esc(l)}</td><td style="width:45%"><div class="bar"><i style="width:${Math.round(v / n * 100)}%"></i></div></td><td>${Math.round(v / n * 100)}%</td></tr>`).join('')}</table></div>`;
+}
+
+async function renderAjustes() {
+  $('#logTab').innerHTML = '<tr><td class="mut">Cargando…</td></tr>';
+  try { const l = await api.logs(); $('#logTab').innerHTML = '<tr><th>Fecha</th><th>Folio</th><th>Usuario</th><th>Campos</th></tr>' + l.map(x => `<tr><td>${esc((x.en || '').slice(0, 16).replace('T', ' '))}</td><td>${esc(x.folio)}</td><td>${esc(x.por)}</td><td>${esc(Object.keys(x.cambios || {}).join(', '))}</td></tr>`).join(''); }
+  catch { $('#logTab').innerHTML = '<tr><td class="mut">Sin acceso al historial.</td></tr>'; }
+  if (ROL === 'admin') {
+    const a = await api.acc.list();
+    $('#accTab').innerHTML = a.map(x => `<tr><td>${esc(x.mail)}</td><td>${esc(x.rol)}</td><td><button class="btn sec sm" data-del="${esc(x.mail)}">Quitar</button></td></tr>`).join('') || '<tr><td class="mut">Sin accesos adicionales.</td></tr>';
+    document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await api.acc.del(b.dataset.del); renderAjustes(); });
+  }
+}
+$('#accAdd').onclick = async () => { const m = $('#accMail').value.trim().toLowerCase(); if (!m.includes('@')) return toast('Correo no válido'); await api.acc.add(m, $('#accRol').value); $('#accMail').value = ''; renderAjustes(); };
+$('#imp').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const arr = JSON.parse(await f.text()); if (!Array.isArray(arr)) throw 0;
+    const nuevos = arr.filter(p => p.folio && (!DB.has(p.folio) || ['PENDIENTE', undefined, ''].includes(DB.get(p.folio).estado_captura)));
+    if (nuevos.some(p => p.nombre || p.nss || p.curp)) { $('#impMsg').textContent = 'El archivo trae nombre/NSS/CURP: no se importó.'; return; }
+    $('#impMsg').textContent = `Importando ${nuevos.length} de ${arr.length}…`;
+    await api.bulk(nuevos); $('#impMsg').textContent = `Listo: ${nuevos.length} importados (${arr.length - nuevos.length} ya en captura, sin cambios).`; start(); show('ajustes');
+  } catch { $('#impMsg').textContent = 'Archivo no válido.'; }
+};
+function csv() {
+  const cols = [...F.map(f => f[0]), ...EXPORT_EXTRA];
+  const q = v => { const s = Array.isArray(v) ? v.join(' | ') : String(v ?? ''); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const rows = [...DB.values()].sort((a, b) => a.folio.localeCompare(b.folio)).map(p => { const c = { ...p, ...calc(p) }; return cols.map(k => q(c[k])).join(','); });
+  return '﻿' + cols.join(',') + '\n' + rows.join('\n');
+}
+const hoy = () => new Date().toISOString().slice(0, 10);
+$('#expCsv').onclick = () => download(`tesis_lista_espera_${hoy()}.csv`, csv(), 'text/csv;charset=utf-8');
+$('#expJson').onclick = () => download(`tesis_respaldo_${hoy()}.json`, JSON.stringify([...DB.values()], null, 1), 'application/json');
+$('#expDic').onclick = () => download('diccionario_variables.csv', '﻿variable,etiqueta,tipo,valores,seccion,descripcion\n' +
+  F.map(([k, l, t, c, s, d]) => [k, l, t, c ? CAT[c].join(' / ') : '', s, d].map(x => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv;charset=utf-8');
+
+window.__test = { DB, calc, avisos, csv };
+(DEMO ? initDemo : initFirebase)().catch(e => { $('#sync').textContent = 'Error'; toast(e.message); });
+</script>
+</body>
+</html>
