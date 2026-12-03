@@ -55,7 +55,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 8px;b
   <section id="v-lista" class="hide">
     <div class="card">
       <div class="grid">
-        <div><label>Buscar folio o ID de lista</label><input id="q" placeholder="LE-0123 o 158552" inputmode="search"></div>
+        <div><label>Buscar</label><input id="q" placeholder="Folio, ID, nombre, NSS o CURP" inputmode="search"></div>
         <div><label>Estado de captura</label><select id="fEstado"><option value="">Todos</option><option>PENDIENTE</option><option>EN PROCESO</option><option>COMPLETO</option></select></div>
         <div><label>Desenlace</label><select id="fDes"><option value="">Todos</option></select></div>
         <div><label>Año de inscripción</label><select id="fAnio"><option value="">Todos</option></select></div>
@@ -74,6 +74,11 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 8px;b
     <div class="card"><h2>Exportar para análisis</h2>
       <p class="mut">CSV en UTF-8 con una fila por paciente (sin nombre, NSS ni CURP), listo para Excel o R.</p>
       <div class="row"><button class="btn" id="expCsv">Descargar CSV</button><button class="btn sec" id="expJson">Respaldo JSON</button><button class="btn sec" id="expDic">Diccionario de variables</button></div>
+    </div>
+    <div class="card"><h2>Llave de identificación (solo este dispositivo)</h2>
+      <p class="mut">Carga <b>LLAVE_FOLIOS_tesis.json</b> para ver nombre, NSS, CURP y notas de la lista junto a cada folio y buscar por ellos. Se guarda solo en este navegador; <b>nunca se sube a la nube</b>. Bórrala si el equipo no es tuyo.</p>
+      <div class="row"><input type="file" id="llaveFile" accept=".json" style="flex:2"><button class="btn sec sm" id="llaveDel">Borrar llave de este dispositivo</button></div>
+      <p class="mut" id="llaveMsg"></p>
     </div>
     <div class="card admin"><h2>Precarga / importar</h2>
       <p class="mut">Carga <b>tesis_precarga.json</b>. No sobrescribe pacientes que ya estén EN PROCESO o COMPLETO.</p>
@@ -187,6 +192,16 @@ const desBadge = d => d === 'DEFUNCIÓN EN LISTA' ? 'DEF' : d === 'TRASPLANTE' ?
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2600); }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
 
+// ======================= LLAVE LOCAL (IndexedDB, nunca se sube) =======================
+let KEY = new Map();
+const idb = () => new Promise((ok, err) => { const r = indexedDB.open('tesis_llave', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => err(r.error); });
+async function llaveGuardar(arr) { const db = await idb(); await new Promise((ok, err) => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').put(arr, 'llave'); t.oncomplete = ok; t.onerror = () => err(t.error); }); }
+async function llaveCargar() { try { const db = await idb(); const arr = await new Promise(ok => { const q = db.transaction('k').objectStore('k').get('llave'); q.onsuccess = () => ok(q.result || []); q.onerror = () => ok([]); }); KEY = new Map(arr.map(x => [x.folio, x])); } catch { KEY = new Map(); } llaveMsg(); }
+async function llaveBorrar() { try { const db = await idb(); await new Promise(ok => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').delete('llave'); t.oncomplete = ok; t.onerror = ok; }); } catch {} KEY = new Map(); llaveMsg(); }
+function llaveMsg() { const m = document.querySelector('#llaveMsg'); if (m) m.textContent = KEY.size ? `Llave cargada en este dispositivo: ${KEY.size} pacientes.` : 'Sin llave en este dispositivo: solo se ven folios.'; }
+const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+llaveCargar();
+
 // ======================= CAPA DE DATOS =======================
 let DB = new Map(), USER = null, ROL = 'lector', api;
 const DEMO = !firebaseConfig || !firebaseConfig.apiKey;
@@ -277,7 +292,7 @@ $('#mas').onclick = () => { SHOWN += 60; renderLista(true); };
 function filtrados() {
   const q = $('#q').value.trim().toUpperCase(), e = $('#fEstado').value, d = $('#fDes').value, a = $('#fAnio').value, pe = $('#fPend').value;
   return [...DB.values()].filter(p =>
-    (!q || p.folio.includes(q) || String(p.id_lista || '').includes(q)) &&
+    (!q || p.folio.includes(q) || String(p.id_lista || '').includes(q) || (KEY.has(p.folio) && (norm(KEY.get(p.folio).nombre).includes(norm(q)) || norm(KEY.get(p.folio).nss).replace(/\s/g, '').includes(norm(q).replace(/\s/g, '')) || norm(KEY.get(p.folio).curp).includes(norm(q))))) &&
     (!e || (p.estado_captura || 'PENDIENTE') === e) &&
     (!d || (d === 'sin' ? !p.desenlace : p.desenlace === d)) &&
     (!a || (a === 'sin' ? !p.fecha_inscripcion : (p.fecha_inscripcion || '').startsWith(a))) &&
@@ -290,7 +305,7 @@ function renderLista(keep) {
   $('#lista').innerHTML = arr.slice(0, SHOWN).map(p => {
     const np = (p.pendientes_depuracion || []).length + avisos(p).length, est = p.estado_captura || 'PENDIENTE';
     return `<div class="it" data-f="${esc(p.folio)}"><span class="f">${esc(p.folio)}</span>
-      <span class="m">ID ${esc(p.id_lista || '—')} · ${esc((p.fecha_inscripcion || 'sin fecha').slice(0, 4))} · ${esc(p.grupo_abo || '¿ABO?')}${np ? ` · <b style="color:var(--warn)">${np} pendiente${np > 1 ? 's' : ''}</b>` : ''}</span>
+      <span class="m">${KEY.has(p.folio) ? `<b style="color:var(--txt)">${esc(KEY.get(p.folio).nombre)}</b> · ` : ''}ID ${esc(p.id_lista || '—')} · ${esc((p.fecha_inscripcion || 'sin fecha').slice(0, 4))} · ${esc(p.grupo_abo || '¿ABO?')}${np ? ` · <b style="color:var(--warn)">${np} pendiente${np > 1 ? 's' : ''}</b>` : ''}</span>
       <span class="badge b-${desBadge(p.desenlace)}">${esc(p.desenlace || 'SIN DESENLACE')}</span>
       <span class="badge b-${est.replace(' ', '.')}">${esc(est)}</span></div>`;
   }).join('') || '<p class="mut" style="padding:14px">Sin resultados.</p>';
@@ -315,6 +330,7 @@ function abrir(folio) {
   $('#v-form').innerHTML = `<div class="card">
     <div class="row" style="justify-content:space-between"><button class="btn sec sm" id="volver">← Lista</button>
       <span class="mut">${p.actualizado_por ? 'Última edición: ' + esc(p.actualizado_por) + ' · ' + esc((p.actualizado_en || '').slice(0, 16).replace('T', ' ')) : 'Precargado de la lista de espera'}</span></div>
+    ${KEY.has(p.folio) ? (k => `<div class="pend" style="background:#eef4fb;border-color:#b9cde3;color:var(--navy)"><b>${esc(k.nombre)}</b><br>NSS: ${esc(k.nss)} · CURP: ${esc(k.curp)}${k.texto ? `<br><span class="mut">Notas de la lista: ${esc(k.texto)}</span>` : ''}<br><span class="mut">Solo visible en este dispositivo; no se guarda en la nube.</span></div>`)(KEY.get(p.folio)) : '<p class="mut">Sin llave local: carga LLAVE_FOLIOS_tesis.json en Ajustes para ver nombre, NSS y CURP.</p>'}
     ${pend.length ? `<div class="pend"><b>Pendientes de la depuración:</b><br>${pend.map(esc).join('<br>')}</div>` : ''}
     <div id="avisos"></div>
     ${secs.map(s => `<h2 style="margin-top:14px">${esc(s)}</h2><div class="grid">${F.filter(f => f[4] === s).map(f => campo(f, p)).join('')}</div>`).join('')}
@@ -360,6 +376,7 @@ function renderResumen() {
 }
 
 async function renderAjustes() {
+  llaveMsg();
   $('#logTab').innerHTML = '<tr><td class="mut">Cargando…</td></tr>';
   try { const l = await api.logs(); $('#logTab').innerHTML = '<tr><th>Fecha</th><th>Folio</th><th>Usuario</th><th>Campos</th></tr>' + l.map(x => `<tr><td>${esc((x.en || '').slice(0, 16).replace('T', ' '))}</td><td>${esc(x.folio)}</td><td>${esc(x.por)}</td><td>${esc(Object.keys(x.cambios || {}).join(', '))}</td></tr>`).join(''); }
   catch { $('#logTab').innerHTML = '<tr><td class="mut">Sin acceso al historial.</td></tr>'; }
@@ -369,6 +386,13 @@ async function renderAjustes() {
     document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await api.acc.del(b.dataset.del); renderAjustes(); });
   }
 }
+$('#llaveFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { const arr = JSON.parse(await f.text()); if (!Array.isArray(arr) || !arr[0]?.folio) throw 0;
+    await llaveGuardar(arr); await llaveCargar(); e.target.value = ''; toast('Llave cargada en este dispositivo'); if (VIEW === 'lista') renderLista(); }
+  catch { $('#llaveMsg').textContent = 'Archivo no válido.'; }
+};
+$('#llaveDel').onclick = async () => { if (confirm('¿Borrar la llave de este dispositivo?')) { await llaveBorrar(); toast('Llave borrada'); } };
 $('#accAdd').onclick = async () => { const m = $('#accMail').value.trim().toLowerCase(); if (!m.includes('@')) return toast('Correo no válido'); await api.acc.add(m, $('#accRol').value); $('#accMail').value = ''; renderAjustes(); };
 $('#imp').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
