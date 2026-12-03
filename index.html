@@ -163,7 +163,7 @@ const F = [
  ['estado_captura','Estado de captura','sel','estado_captura','Control',''],
  ['observaciones','Observaciones','txt',null,'Control','Sin nombres ni datos que identifiquen al paciente'],
 ];
-const EXPORT_EXTRA = ['completado_en', 'pendientes_depuracion','actualizado_por','actualizado_en'];
+const EXPORT_EXTRA = ['orden_sorteo', 'subcohorte_minima', 'completado_en', 'pendientes_depuracion','actualizado_por','actualizado_en'];
 
 // ======================= UTILIDADES =======================
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -278,12 +278,20 @@ async function initFirebase() {
 // ======================= VISTAS =======================
 let STARTED = false, VIEW = 'lista', SHOWN = 60, CUR = null, LOTE_ON = false;
 // ---- Metas de captura (cronograma: 16-feb-2027 a 30-abr-2027) ----
-const META_DIA = 40, META_SEM = 200, CAPT_INI = '2027-02-16', CAPT_FIN = '2027-04-30', FERIADOS = ['2027-03-15', '2027-03-25', '2027-03-26'];
+const META_DIA = 17, META_SEM = 85, SUBCOH_MIN = 450, SEMILLA = 'CMNB-DME-2026', CAPT_INI = '2027-02-16', CAPT_FIN = '2027-04-30', FERIADOS = ['2027-03-15', '2027-03-25', '2027-03-26'];
 const hoyISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
-const esEvento = p => p.desenlace && p.desenlace !== 'EN LISTA AL CORTE';
-function prioridad(a, b) { // 1) eventos 2) en lista; dentro de cada grupo, año de inscripción más antiguo primero
-  const ea = esEvento(a) ? 0 : 1, eb = esEvento(b) ? 0 : 1; if (ea !== eb) return ea - eb;
-  const fa = a.fecha_inscripcion || '9999', fb = b.fecha_inscripcion || '9999'; return fa === fb ? a.folio.localeCompare(b.folio) : fa.localeCompare(fb);
+const esMuerte = p => p.desenlace === 'DEFUNCIÓN EN LISTA';
+// Sorteo de la subcohorte (caso-cohorte): orden aleatorio fijo y reproducible = FNV-1a 32 bits de "folio|semilla"
+const fnv = t => { let h = 0x811c9dc5; for (const ch of new TextEncoder().encode(t)) { h ^= ch; h = Math.imul(h, 0x01000193) >>> 0; } return h; };
+let SORTEO = new Map(), SORTEO_N = -1;
+function sorteo() { if (SORTEO_N === DB.size) return SORTEO;
+  const arr = [...DB.keys()].map(f => [f, fnv(f + '|' + SEMILLA)]).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+  SORTEO = new Map(arr.map(([f], i) => [f, i + 1])); SORTEO_N = DB.size; return SORTEO; }
+const ordenSorteo = p => sorteo().get(p.folio) || 99999;
+function prioridad(a, b) { // 1) todas las defunciones (por fecha de inscripción) 2) resto en el orden sorteado
+  const ea = esMuerte(a) ? 0 : 1, eb = esMuerte(b) ? 0 : 1; if (ea !== eb) return ea - eb;
+  if (ea === 0) { const fa = a.fecha_inscripcion || '9999', fb = b.fecha_inscripcion || '9999'; return fa === fb ? a.folio.localeCompare(b.folio) : fa.localeCompare(fb); }
+  return ordenSorteo(a) - ordenSorteo(b);
 }
 function loteLeer() { try { return JSON.parse(localStorage.getItem('tesis_lote') || 'null'); } catch { return null; } }
 function loteNuevo() {
@@ -332,7 +340,7 @@ function renderLista(keep) {
   if (LOTE_ON) {
     const hechos = arr.filter(p => p.estado_captura === 'COMPLETO').length, pct = Math.round(hechos / (arr.length || 1) * 100);
     $('#loteInfo').innerHTML = `<b>Lote de hoy:</b> ${hechos} de ${arr.length} completos <div class="bar" style="margin-top:4px"><i style="width:${pct}%"></i></div>
-      <span class="mut">Orden: primero defunciones, trasplantes y bajas; después pacientes en lista del año más antiguo al más reciente.</span>`;
+      <span class="mut">Orden: primero todas las defunciones; después los demás pacientes en el orden sorteado (subcohorte).</span>`;
     $('#btnNuevoLote').classList.toggle('hide', hechos < arr.length);
   } else $('#btnNuevoLote').classList.add('hide');
   $('#loteInfo').classList.toggle('hide', !LOTE_ON);
@@ -404,13 +412,19 @@ function renderResumen() {
   const comp = ['fecha_inscripcion', 'fecha_nacimiento', 'sexo', 'grupo_abo', 'etiologia_erc', 'diabetes', 'cardiopatia', 'modalidad_tsr', 'fecha_inicio_dialisis', 'desenlace', 'fecha_desenlace']
     .map(k => [F.find(f => f[0] === k)[1], arr.filter(p => p[k]).length]);
   const hoy = hoyISO(), lun = (() => { const d = new Date(hoy + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
-  const sem = arr.filter(p => fechaComp(p).slice(0, 10) >= lun).length, compl = cnt('estado_captura', 'COMPLETO'), faltanN = arr.length - compl;
-  const ini = hoy > CAPT_INI ? hoy : CAPT_INI, dias = hoy > CAPT_FIN ? 0 : diasHabiles(ini, CAPT_FIN), ritmo = dias ? Math.ceil(faltanN / dias) : faltanN;
-  const pctS = Math.min(100, Math.round(sem / META_SEM * 100)), pctT = Math.round(compl / (arr.length || 1) * 100);
+  const ok = p => p.estado_captura === 'COMPLETO', sem = arr.filter(p => fechaComp(p).slice(0, 10) >= lun).length, compl = cnt('estado_captura', 'COMPLETO');
+  const muertes = arr.filter(esMuerte), subc = arr.filter(p => ordenSorteo(p) <= SUBCOH_MIN), minimo = arr.filter(p => esMuerte(p) || ordenSorteo(p) <= SUBCOH_MIN);
+  const mOk = muertes.filter(ok).length, sOk = subc.filter(ok).length, minOk = minimo.filter(ok).length, faltaMin = minimo.length - minOk;
+  const ini = hoy > CAPT_INI ? hoy : CAPT_INI, dias = hoy > CAPT_FIN ? 0 : diasHabiles(ini, CAPT_FIN), ritmo = dias ? Math.ceil(faltaMin / dias) : faltaMin;
+  const pc = (a, b) => Math.min(100, Math.round(a / (b || 1) * 100));
+  const barra = (t, a, b) => `<p style="margin:10px 0 4px">${t}: <b>${a}</b> de ${b} (${pc(a, b)}%)</p><div class="bar"><i style="width:${pc(a, b)}%"></i></div>`;
   const metas = `<div class="card"><h2>Metas de captura</h2>
-    <p style="margin:4px 0">Esta semana: <b>${sem}</b> de ${META_SEM}</p><div class="bar"><i style="width:${pctS}%"></i></div>
-    <p style="margin:10px 0 4px">Total: <b>${compl}</b> de ${arr.length} completos (${pctT}%)</p><div class="bar"><i style="width:${pctT}%"></i></div>
-    <p class="mut" style="margin-top:10px">Captura programada del 16-feb al 30-abr-2027. ${hoy < CAPT_INI ? 'Aún no inicia: la captura del expediente empieza después del dictamen. ' : ''}Días hábiles disponibles: <b>${dias}</b> · ritmo necesario: <b>${ritmo}</b> por día (meta: ${META_DIA}).</p></div>`;
+    ${barra('Esta semana', sem, META_SEM)}
+    ${barra('1. Defunciones', mOk, muertes.length)}
+    ${barra('2. Subcohorte aleatoria mínima', sOk, SUBCOH_MIN)}
+    ${barra('Mínimo para la tesis (defunciones + subcohorte)', minOk, minimo.length)}
+    ${barra('Cohorte completa (si alcanza el tiempo)', compl, arr.length)}
+    <p class="mut" style="margin-top:10px">Captura programada del 16-feb al 30-abr-2027. ${hoy < CAPT_INI ? 'Aún no inicia: la captura del expediente empieza después del dictamen. ' : ''}Días hábiles disponibles: <b>${dias}</b> · ritmo necesario para el mínimo: <b>${ritmo}</b> por día (meta: ${META_DIA}). Al cumplir el mínimo, el "Lote de hoy" sigue con el orden sorteado.</p></div>`;
   $('#v-resumen').innerHTML = metas + `<div class="card"><h2>Avance de captura</h2><div class="kpi">
     ${CAT.estado_captura.map(e => `<div><b>${cnt('estado_captura', e) + (e === 'PENDIENTE' ? arr.filter(p => !p.estado_captura).length : 0)}</b>${e}</div>`).join('')}
     <div><b>${inc.length}</b>Elegibles confirmados</div></div></div>
@@ -450,7 +464,7 @@ $('#imp').onchange = async e => {
 function csv() {
   const cols = [...F.map(f => f[0]), ...EXPORT_EXTRA];
   const q = v => { const s = Array.isArray(v) ? v.join(' | ') : String(v ?? ''); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const rows = [...DB.values()].sort((a, b) => a.folio.localeCompare(b.folio)).map(p => { const c = { ...p, ...calc(p) }; return cols.map(k => q(c[k])).join(','); });
+  const rows = [...DB.values()].sort((a, b) => a.folio.localeCompare(b.folio)).map(p => { const c = { ...p, ...calc(p), orden_sorteo: ordenSorteo(p), subcohorte_minima: ordenSorteo(p) <= SUBCOH_MIN ? 1 : 0 }; return cols.map(k => q(c[k])).join(','); });
   return '﻿' + cols.join(',') + '\n' + rows.join('\n');
 }
 const hoy = () => new Date().toISOString().slice(0, 10);
