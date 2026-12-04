@@ -158,11 +158,12 @@ const F = [
  ['verificado_renapo','Verificado en RENAPO','sel','sino','Desenlace','Estado vital consultado por CURP'],
  ['estatus_curp','Estatus de la CURP','sel','estatus_curp','Desenlace','Resultado de la consulta en RENAPO'],
  ['fecha_verificacion_curp','Fecha de consulta de la CURP','date',null,'Desenlace','Última confirmación del estado vital; los censurados se censuran en la fecha más temprana entre esta y el corte'],
+ ['fecha_ultimo_contacto','Fecha de último contacto documentado','date',null,'Desenlace','Solo si el estado vital no puede verificarse por CURP (no localizada / sin CURP); se censura en esta fecha'],
  ['motivo_baja','Motivo de baja','sel','motivo_baja','Desenlace','Solo si BAJA DEFINITIVA'],
  ['fecha_defuncion_post_baja','Fecha de defunción posterior a la baja','date',null,'Desenlace','Solo si BAJA DEFINITIVA y la CURP está inactiva por defunción'],
  ['dias_baja_defuncion','Días de la baja a la defunción','calc',null,'Desenlace','Calculado'],
  ['fuente_desenlace','Fuente del desenlace','sel','fuente','Desenlace',''],
- ['dias_seguimiento','Días de seguimiento','calc',null,'Desenlace','Hasta el desenlace; en censurados hasta la fecha más temprana entre la consulta de la CURP y el corte'],
+ ['dias_seguimiento','Días de seguimiento','calc',null,'Desenlace','Hasta el desenlace; en censurados hasta la fecha más temprana entre la consulta de la CURP (o el último contacto si la CURP no es verificable) y el corte'],
  ['evento','Evento (riesgos competitivos)','calc',null,'Desenlace','0 censurado, 1 muerte en lista, 2 trasplante, 3 otra baja'],
  ['evento_sens90','Evento, análisis de sensibilidad 90 días','calc',null,'Desenlace','Como evento, pero la baja por deterioro clínico o contraindicación seguida de defunción ≤90 días cuenta como muerte (1)'],
  ['elegibilidad','Elegibilidad','sel','elegibilidad','Control','Criterios de selección del protocolo'],
@@ -178,7 +179,8 @@ const yrs = (a, b) => (a && b) ? Math.floor((toD(b) - toD(a)) / 31557600000) : '
 const mos = (a, b) => (a && b) ? Math.round((toD(b) - toD(a)) / 2629800000 * 10) / 10 : '';
 const dias = (a, b) => (a && b) ? Math.round((toD(b) - toD(a)) / 86400000) : '';
 function calc(p) {
-  const cens = (p.fecha_verificacion_curp && p.fecha_verificacion_curp < CORTE) ? p.fecha_verificacion_curp : CORTE;
+  const ref = p.estatus_curp === 'NO LOCALIZADA / SIN CURP' ? p.fecha_ultimo_contacto : p.fecha_verificacion_curp;
+  const cens = (ref && ref < CORTE) ? ref : CORTE;
   const fin = (p.desenlace && p.desenlace !== 'EN LISTA AL CORTE' && p.fecha_desenlace) ? p.fecha_desenlace : cens;
   const ev = ({'DEFUNCIÓN EN LISTA':1,'TRASPLANTE':2,'BAJA DEFINITIVA':3})[p.desenlace] ?? (p.desenlace ? 0 : '');
   const dbd = (p.desenlace === 'BAJA DEFINITIVA') ? dias(p.fecha_desenlace, p.fecha_defuncion_post_baja) : '';
@@ -202,6 +204,7 @@ function avisos(p) {
   if (p.estatus_curp === 'INACTIVA POR DEFUNCIÓN' && p.desenlace === 'EN LISTA AL CORTE') w.push('CURP inactiva por defunción: el desenlace debería ser DEFUNCIÓN EN LISTA.');
   if (p.estatus_curp === 'INACTIVA POR DEFUNCIÓN' && p.desenlace === 'BAJA DEFINITIVA' && !p.fecha_defuncion_post_baja) w.push('Baja con CURP inactiva por defunción: captura la fecha de defunción posterior a la baja.');
   if (p.estatus_curp === 'ACTIVA' && p.desenlace === 'DEFUNCIÓN EN LISTA') w.push('Defunción registrada pero la CURP aparece activa: confirmar la fuente.');
+  if (p.estatus_curp === 'NO LOCALIZADA / SIN CURP' && !p.fecha_ultimo_contacto && (!p.desenlace || p.desenlace === 'EN LISTA AL CORTE')) w.push('Estado vital no verificable: captura la fecha de último contacto documentado (se censura en esa fecha).');
   if (p.fecha_defuncion_post_baja && p.fecha_desenlace && p.fecha_defuncion_post_baja < p.fecha_desenlace) w.push('La defunción es anterior a la baja: revisar fechas.');
   if (p.fecha_inicio_protocolo && p.fecha_inscripcion && p.fecha_inicio_protocolo < p.fecha_inscripcion) w.push('Inicio de protocolo anterior a la inscripción: revisar.');
   if (p.desenlace === 'TRASPLANTE' && !p.tipo_donador) w.push('Falta el tipo de donador.');
@@ -210,7 +213,7 @@ function avisos(p) {
   if (p.fecha_inicio_dialisis && p.fecha_inscripcion && p.fecha_inicio_dialisis > p.fecha_inscripcion && p.modalidad_tsr !== 'PREDIÁLISIS') w.push('Inicio de diálisis posterior a la inscripción.');
   return w;
 }
-const faltan = p => ['fecha_inscripcion','fecha_nacimiento','sexo','grupo_abo','diabetes','hipertension','cardiopatia','modalidad_tsr','desenlace','estatus_curp','fecha_verificacion_curp','elegibilidad'].filter(k => !p[k]);
+const faltan = p => ['fecha_inscripcion','fecha_nacimiento','sexo','grupo_abo','diabetes','hipertension','cardiopatia','modalidad_tsr','desenlace','estatus_curp', p.estatus_curp === 'NO LOCALIZADA / SIN CURP' ? 'fecha_ultimo_contacto' : 'fecha_verificacion_curp','elegibilidad'].filter(k => !p[k]);
 const desBadge = d => d === 'DEFUNCIÓN EN LISTA' ? 'DEF' : d === 'TRASPLANTE' ? 'TX' : d === 'BAJA DEFINITIVA' ? 'BAJA' : 'LIS';
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2600); }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
@@ -421,7 +424,7 @@ function refrescar() {
   const p = CUR, c = calc(p);
   ['edad_inscripcion', 'meses_dialisis', 'dias_seguimiento', 'dias_baja_defuncion', 'evento', 'evento_sens90'].forEach(k => { const i = document.querySelector(`[data-box="${k}"] input`); if (i) i.value = c[k]; });
   const vis = { tipo_donador: p.desenlace === 'TRASPLANTE', causa_muerte: p.desenlace === 'DEFUNCIÓN EN LISTA', motivo_baja: p.desenlace === 'BAJA DEFINITIVA',
-    fecha_inicio_protocolo: p.ingreso_protocolo === 'SÍ', fecha_defuncion_post_baja: p.desenlace === 'BAJA DEFINITIVA', dias_baja_defuncion: p.desenlace === 'BAJA DEFINITIVA', fecha_inicio_dialisis: p.modalidad_tsr !== 'PREDIÁLISIS', meses_dialisis: p.modalidad_tsr !== 'PREDIÁLISIS' };
+    fecha_inicio_protocolo: p.ingreso_protocolo === 'SÍ', fecha_ultimo_contacto: p.estatus_curp === 'NO LOCALIZADA / SIN CURP', fecha_defuncion_post_baja: p.desenlace === 'BAJA DEFINITIVA', dias_baja_defuncion: p.desenlace === 'BAJA DEFINITIVA', fecha_inicio_dialisis: p.modalidad_tsr !== 'PREDIÁLISIS', meses_dialisis: p.modalidad_tsr !== 'PREDIÁLISIS' };
   Object.entries(vis).forEach(([k, s]) => { const b = document.querySelector(`[data-box="${k}"]`); if (b) b.classList.toggle('hide', !s); });
   const w = avisos(p);
   $('#avisos').innerHTML = w.length ? `<div class="pend" style="background:#fdecea;border-color:#f3b8b2;color:var(--bad)">${w.map(esc).join('<br>')}</div>` : '';
