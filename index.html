@@ -122,7 +122,7 @@ const CAT = {
   desenlace:['EN LISTA AL CORTE','DEFUNCIÓN EN LISTA','TRASPLANTE','BAJA DEFINITIVA'],
   precision_fecha:['DIA','MES (día 15 imputado)'], tipo_donador:['FALLECIDO','VIVO'],
   causa_muerte:['CARDIOVASCULAR','INFECCIOSA','ACCESO/DIÁLISIS','OTRA','DESCONOCIDA'],
-  motivo_baja:['CAMBIO DE HOSPITAL','NO DESEA TRASPLANTE','CONTRAINDICACIÓN DEFINITIVA','SIN VIGENCIA IMSS','NO LOCALIZABLE','OTRO'],
+  motivo_baja:['CAMBIO DE HOSPITAL','NO DESEA TRASPLANTE','DETERIORO CLÍNICO','CONTRAINDICACIÓN DEFINITIVA','SIN VIGENCIA IMSS','NO LOCALIZABLE','OTRO'],
   fuente:['LISTA DE ESPERA','EXPEDIENTE','REGISTRO DE TRASPLANTES','RENAPO','UNIDAD DE DIÁLISIS','TRABAJO SOCIAL (REGISTRO PREVIO)'],
   elegibilidad:['INCLUIDO','NO INCLUIDO: DUPLICADO','NO INCLUIDO: TRASPLANTE COMBINADO','NO INCLUIDO: MENOR DE 18','NO INCLUIDO: FUERA DE PERIODO','ELIMINADO: SIN FECHA DE INSCRIPCIÓN','ELIMINADO: SIN CURP NI NSS'],
   estado_captura:['PENDIENTE','EN PROCESO','COMPLETO'],
@@ -164,7 +164,7 @@ const F = [
  ['fuente_desenlace','Fuente del desenlace','sel','fuente','Desenlace',''],
  ['dias_seguimiento','Días de seguimiento','calc',null,'Desenlace','Hasta el desenlace; en censurados hasta la fecha más temprana entre la consulta de la CURP y el corte'],
  ['evento','Evento (riesgos competitivos)','calc',null,'Desenlace','0 censurado, 1 muerte en lista, 2 trasplante, 3 otra baja'],
- ['evento_sens90','Evento, análisis de sensibilidad 90 días','calc',null,'Desenlace','Como evento, pero la baja seguida de defunción ≤90 días cuenta como muerte (1)'],
+ ['evento_sens90','Evento, análisis de sensibilidad 90 días','calc',null,'Desenlace','Como evento, pero la baja por deterioro clínico o contraindicación seguida de defunción ≤90 días cuenta como muerte (1)'],
  ['elegibilidad','Elegibilidad','sel','elegibilidad','Control','Criterios de selección del protocolo'],
  ['estado_captura','Estado de captura','sel','estado_captura','Control',''],
  ['observaciones','Observaciones','txt',null,'Control','Sin nombres ni datos que identifiquen al paciente'],
@@ -188,7 +188,7 @@ function calc(p) {
     dias_seguimiento: p.fecha_inscripcion ? dias(p.fecha_inscripcion, fin) : '',
     dias_baja_defuncion: dbd,
     evento: ev,
-    evento_sens90: (ev === 3 && dbd !== '' && dbd >= 0 && dbd <= 90) ? 1 : ev,
+    evento_sens90: (ev === 3 && ['DETERIORO CLÍNICO', 'CONTRAINDICACIÓN DEFINITIVA'].includes(p.motivo_baja) && dbd !== '' && dbd >= 0 && dbd <= 90) ? 1 : ev,
   };
 }
 function avisos(p) {
