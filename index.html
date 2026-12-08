@@ -235,7 +235,7 @@ const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 llaveCargar();
 // ---------- Sugerencias del robot (locales, nunca en Firestore) ----------
 let SUG = new Map();
-const SUG_MAP = { SEXO:'sexo', FECHA_NACIMIENTO:'fecha_nacimiento', ETIOLOGIA_ERC:'etiologia_erc', DIABETES:'diabetes', HIPERTENSION:'hipertension', CARDIOPATIA:'cardiopatia',
+const SUG_MAP = { GRUPO_ABO:'grupo_abo', SEXO:'sexo', FECHA_NACIMIENTO:'fecha_nacimiento', ETIOLOGIA_ERC:'etiologia_erc', DIABETES:'diabetes', HIPERTENSION:'hipertension', CARDIOPATIA:'cardiopatia',
   MODALIDAD_TSR:'modalidad_tsr', FECHA_INICIO_DIALISIS:'fecha_inicio_dialisis', TRASPLANTE_PREVIO:'trasplante_previo', INGRESO_PROTOCOLO:'ingreso_protocolo', CAUSA_MUERTE:'causa_muerte',
   ESTATUS_CURP:'estatus_curp', FECHA_CONSULTA_CURP:'fecha_verificacion_curp', FECHA_ULTIMO_CONTACTO:'fecha_ultimo_contacto' };
 function csvParse(txt) {
