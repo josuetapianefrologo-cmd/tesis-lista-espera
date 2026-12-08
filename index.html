@@ -29,6 +29,7 @@ label{display:block;font-size:12px;color:var(--mut);margin:0 0 3px}
 .badge{display:inline-block;font-size:11px;padding:2px 7px;border-radius:10px;font-weight:600;white-space:nowrap}
 .b-PENDIENTE{background:#eceff3;color:#5d6b7a}.b-EN.PROCESO,.b-PROCESO{background:#fff2cc;color:#8a5a00}.b-COMPLETO{background:#d9f0e3;color:var(--ok)}
 .b-DEF{background:#fbe0de;color:var(--bad)}.b-TX{background:#dfeaf7;color:var(--blue)}.b-LIS{background:#eceff3;color:#444}.b-BAJA{background:#f3e8ff;color:#6b3fa0}
+.sug{font-size:12px;margin-top:4px;padding:5px 7px;border-radius:6px;background:#f3eefe;border:1px solid #d8c9f7;color:#4c1d95}.sug.ok{background:#eaf7ee;border-color:#bfe3c9;color:#14532d}.sug .ev{display:block;color:#5b5670;font-style:italic;margin-top:2px;max-height:4.2em;overflow:auto}.sug button{margin-left:6px;font-size:11px;padding:2px 8px}
 .pend{background:#fff7e6;border:1px solid #f0d9a8;color:#7a4b00;border-radius:8px;padding:8px 10px;font-size:13px;margin:6px 0}
 .warn{color:var(--bad);font-size:13px;margin-top:4px}
 h2{font-size:14px;color:var(--blue);margin:4px 0 10px;text-transform:uppercase;letter-spacing:.4px}
@@ -85,6 +86,11 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 8px;b
       <p class="mut">Carga <b>LLAVE_FOLIOS_tesis.json</b> para ver nombre, NSS, CURP y notas de la lista junto a cada folio y buscar por ellos. Se guarda solo en este navegador; <b>nunca se sube a la nube</b>. Bórrala si el equipo no es tuyo.</p>
       <div class="row"><input type="file" id="llaveFile" accept=".json" style="flex:2"><button class="btn sec sm" id="llaveDel">Borrar llave de este dispositivo</button></div>
       <p class="mut" id="llaveMsg"></p>
+    </div>
+    <div class="card"><h2>Sugerencias del robot del ECE (solo este dispositivo)</h2>
+      <p class="mut">Carga <b>anexo1_sugerido_robot.csv</b> (botón ⬇ ANEXO 1 SUGERIDO del Asistente ECE). Cada variable mostrará el valor sugerido y la frase de la nota que lo respalda, con un botón <b>Aceptar</b>. <b>Nada se guarda en la nube hasta que lo aceptes y guardes</b>; la evidencia (texto de notas) se queda solo en este navegador.</p>
+      <div class="row"><input type="file" id="sugFile" accept=".csv,text/csv" style="flex:2"><button class="btn sec sm" id="sugDel">Borrar sugerencias de este dispositivo</button></div>
+      <p class="mut" id="sugMsg"></p>
     </div>
     <div class="card admin"><h2>Precarga / importar</h2>
       <p class="mut">Carga <b>tesis_precarga.json</b>. No sobrescribe pacientes que ya estén EN PROCESO o COMPLETO.</p>
@@ -170,7 +176,7 @@ const F = [
  ['estado_captura','Estado de captura','sel','estado_captura','Control',''],
  ['observaciones','Observaciones','txt',null,'Control','Sin nombres ni datos que identifiquen al paciente'],
 ];
-const EXPORT_EXTRA = ['orden_sorteo', 'subcohorte_minima', 'expediente_revisado', 'completado_en', 'pendientes_depuracion','actualizado_por','actualizado_en'];
+const EXPORT_EXTRA = ['orden_sorteo', 'subcohorte_minima', 'expediente_revisado', 'verificado_con_robot', 'completado_en', 'pendientes_depuracion','actualizado_por','actualizado_en'];
 
 // ======================= UTILIDADES =======================
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -227,6 +233,36 @@ async function llaveBorrar() { try { const db = await idb(); await new Promise(o
 function llaveMsg() { const m = document.querySelector('#llaveMsg'); if (m) m.textContent = KEY.size ? `Llave cargada en este dispositivo: ${KEY.size} pacientes.` : 'Sin llave en este dispositivo: solo se ven folios.'; }
 const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 llaveCargar();
+// ---------- Sugerencias del robot (locales, nunca en Firestore) ----------
+let SUG = new Map();
+const SUG_MAP = { SEXO:'sexo', FECHA_NACIMIENTO:'fecha_nacimiento', ETIOLOGIA_ERC:'etiologia_erc', DIABETES:'diabetes', HIPERTENSION:'hipertension', CARDIOPATIA:'cardiopatia',
+  MODALIDAD_TSR:'modalidad_tsr', FECHA_INICIO_DIALISIS:'fecha_inicio_dialisis', TRASPLANTE_PREVIO:'trasplante_previo', INGRESO_PROTOCOLO:'ingreso_protocolo', CAUSA_MUERTE:'causa_muerte',
+  ESTATUS_CURP:'estatus_curp', FECHA_CONSULTA_CURP:'fecha_verificacion_curp', FECHA_ULTIMO_CONTACTO:'fecha_ultimo_contacto' };
+function csvParse(txt) {
+  const rows = []; let row = [], f = '', q = false;
+  txt = txt.replace(/^﻿/, '');
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt[i];
+    if (q) { if (c === '"') { if (txt[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && txt[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+function sugValor(k, v) {
+  v = String(v || '').trim(); if (!v) return '';
+  const fd = F.find(x => x[0] === k); if (!fd) return '';
+  if (fd[2] === 'date') { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(v); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''; }
+  if (fd[2] === 'sel') { const u = v.toUpperCase().replace(/^SI$/, 'SÍ'); return CAT[fd[3]].includes(u) ? u : ''; }
+  return '';
+}
+async function sugGuardar(obj) { const db = await idb(); await new Promise((ok, err) => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').put(obj, 'sug'); t.oncomplete = ok; t.onerror = () => err(t.error); }); }
+async function sugCargar() { try { const db = await idb(); const o = await new Promise(ok => { const q = db.transaction('k').objectStore('k').get('sug'); q.onsuccess = () => ok(q.result || {}); q.onerror = () => ok({}); }); SUG = new Map(Object.entries(o)); } catch { SUG = new Map(); } sugMsg(); }
+async function sugBorrar() { try { const db = await idb(); await new Promise(ok => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').delete('sug'); t.oncomplete = ok; t.onerror = ok; }); } catch {} SUG = new Map(); sugMsg(); }
+function sugMsg() { const m = document.querySelector('#sugMsg'); if (m) m.textContent = SUG.size ? `Sugerencias del robot en este dispositivo: ${SUG.size} folios.` : 'Sin sugerencias del robot en este dispositivo.'; }
+sugCargar();
 
 // ======================= CAPA DE DATOS =======================
 let DB = new Map(), USER = null, ROL = 'lector', api;
@@ -399,7 +435,13 @@ function campo(f, p) {
   else if (t === 'date') inp = `<input type="date" data-k="${k}" value="${esc(v)}" ${ro ? 'disabled' : ''}>`;
   else if (t === 'sel') inp = `<select data-k="${k}" ${ro ? 'disabled' : ''}><option value=""></option>${CAT[cat].map(o => `<option ${o === v ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
   else inp = `<textarea data-k="${k}" rows="2" ${ro ? 'disabled' : ''}>${esc(v)}</textarea>`;
-  return `<div data-box="${k}"><label>${esc(lab)}</label>${inp}</div>`;
+  const sg = CUR && SUG.get(CUR.folio) && SUG.get(CUR.folio)[k];
+  let sh = '';
+  if (sg && (sg.v || sg.ev)) {
+    const igual = sg.v && sg.v === v;
+    sh = `<div class="sug ${igual ? 'ok' : ''}" data-sug="${k}">🤖 ${sg.v ? `Sugerido: <b>${esc(sg.v)}</b>` : 'Sin valor sugerido'}${igual ? ' ✓ coincide' : (sg.v && !ro ? `<button class="btn sm" data-acep="${k}">Aceptar</button>` : '')}${sg.ev ? `<span class="ev">${esc(sg.ev)}</span>` : ''}</div>`;
+  }
+  return `<div data-box="${k}"><label>${esc(lab)}</label>${inp}${sh}</div>`;
 }
 function abrir(folio) {
   CUR = structuredClone(DB.get(folio)); const p = CUR;
@@ -418,6 +460,13 @@ function abrir(folio) {
   $('#volver').onclick = () => show('lista');
   document.querySelectorAll('#v-form [data-k]').forEach(el => el.addEventListener('input', () => { CUR[el.dataset.k] = el.value; refrescar(); }));
   if (ROL !== 'lector') { $('#g1').onclick = () => guardar(false); $('#g2').onclick = () => guardar(true); }
+  document.querySelectorAll('#v-form [data-acep]').forEach(b => b.onclick = () => {
+    const k = b.dataset.acep, sg = SUG.get(CUR.folio)[k], el = document.querySelector(`#v-form [data-k="${k}"]`); if (!el) return;
+    el.value = sg.v; CUR[k] = sg.v;
+    CUR.verificado_con_robot = [...new Set([...(CUR.verificado_con_robot || []), k])];
+    const box = b.closest('.sug'); box.classList.add('ok'); b.replaceWith(document.createTextNode(' ✓ aceptado (falta Guardar)'));
+    refrescar();
+  });
   refrescar();
 }
 function refrescar() {
@@ -486,6 +535,24 @@ $('#llaveFile').onchange = async e => {
 };
 $('#llaveDel').onclick = async () => { if (confirm('¿Borrar la llave de este dispositivo?')) { await llaveBorrar(); toast('Llave borrada'); } };
 $('#accAdd').onclick = async () => { const m = $('#accMail').value.trim().toLowerCase(); if (!m.includes('@')) return toast('Correo no válido'); await api.acc.add(m, $('#accRol').value); $('#accMail').value = ''; renderAjustes(); };
+$('#sugFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const rows = csvParse(await f.text()), h = rows[0].map(x => x.trim().toUpperCase()), iF = h.indexOf('FOLIO');
+    if (iF < 0) throw 0;
+    const obj = {}; let n = 0, v0 = 0;
+    rows.slice(1).forEach(r => {
+      const folio = (r[iF] || '').trim(); if (!folio) return;
+      const o = {};
+      Object.entries(SUG_MAP).forEach(([V, k]) => { const i = h.indexOf(V), j = h.indexOf(V + '_EVIDENCIA'); if (i < 0) return;
+        const v = sugValor(k, r[i]), ev = j >= 0 ? String(r[j] || '').trim().slice(0, 400) : ''; if (v || ev) { o[k] = { v, ev }; if (v) v0++; } });
+      if (Object.keys(o).length) { obj[folio] = o; n++; }
+    });
+    await sugGuardar(obj); await sugCargar(); e.target.value = '';
+    $('#sugMsg').textContent = `Listo: sugerencias para ${n} folios (${v0} valores). Ábrelos desde la lista para revisarlas.`;
+  } catch { $('#sugMsg').textContent = 'Archivo no válido: debe ser anexo1_sugerido_robot.csv.'; }
+};
+$('#sugDel').onclick = async () => { if (confirm('¿Borrar las sugerencias del robot de este dispositivo?')) { await sugBorrar(); toast('Sugerencias borradas'); } };
 $('#imp').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
