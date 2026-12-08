@@ -64,6 +64,7 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 8px;b
       </div>
       <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;align-items:center">
         <button class="btn" id="btnLote">Lote de hoy</button>
+        <button class="btn" id="btnRevRobot" style="background:#5b21b6">🤖 Revisión rápida</button>
         <button class="btn sec hide" id="btnTodos">Ver todos</button>
         <button class="btn sec hide" id="btnNuevoLote">Siguiente lote</button>
       </div>
@@ -90,6 +91,8 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:6px 8px;b
     <div class="card"><h2>Sugerencias del robot del ECE (solo este dispositivo)</h2>
       <p class="mut">Carga <b>anexo1_sugerido_robot.csv</b> (botón ⬇ ANEXO 1 SUGERIDO del Asistente ECE). Cada variable mostrará el valor sugerido y la frase de la nota que lo respalda, con un botón <b>Aceptar</b>. <b>Nada se guarda en la nube hasta que lo aceptes y guardes</b>; la evidencia (texto de notas) se queda solo en este navegador.</p>
       <div class="row"><input type="file" id="sugFile" accept=".csv,text/csv" style="flex:2"><button class="btn sec sm" id="sugDel">Borrar sugerencias de este dispositivo</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="sugObj">Aplicar a todos los datos objetivos (sexo y nacimiento de la CURP, RENAPO, último contacto)</button></div>
+      <p class="mut">Solo llena campos vacíos. Las variables clínicas (comorbilidades, etiología, TSR, causa de muerte, grupo) se confirman en <b>🤖 Revisión rápida</b>, paciente por paciente.</p>
       <p class="mut" id="sugMsg"></p>
     </div>
     <div class="card admin"><h2>Precarga / importar</h2>
@@ -176,7 +179,7 @@ const F = [
  ['estado_captura','Estado de captura','sel','estado_captura','Control',''],
  ['observaciones','Observaciones','txt',null,'Control','Sin nombres ni datos que identifiquen al paciente'],
 ];
-const EXPORT_EXTRA = ['orden_sorteo', 'subcohorte_minima', 'expediente_revisado', 'verificado_con_robot', 'completado_en', 'pendientes_depuracion','actualizado_por','actualizado_en'];
+const EXPORT_EXTRA = ['orden_sorteo', 'subcohorte_minima', 'expediente_revisado', 'verificado_con_robot', 'auto_robot', 'completado_en', 'pendientes_depuracion','actualizado_por','actualizado_en'];
 
 // ======================= UTILIDADES =======================
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -263,6 +266,9 @@ async function sugCargar() { try { const db = await idb(); const o = await new P
 async function sugBorrar() { try { const db = await idb(); await new Promise(ok => { const t = db.transaction('k', 'readwrite'); t.objectStore('k').delete('sug'); t.oncomplete = ok; t.onerror = ok; }); } catch {} SUG = new Map(); sugMsg(); }
 function sugMsg() { const m = document.querySelector('#sugMsg'); if (m) m.textContent = SUG.size ? `Sugerencias del robot en este dispositivo: ${SUG.size} folios.` : 'Sin sugerencias del robot en este dispositivo.'; }
 sugCargar();
+const SUG_OBJ = ['sexo', 'fecha_nacimiento', 'estatus_curp', 'fecha_verificacion_curp', 'fecha_ultimo_contacto'];
+let QUEUE = null;
+function sugPendientes(p) { const o = SUG.get(p.folio) || {}; return Object.entries(o).filter(([k, x]) => x.v && (p[k] ?? '') !== x.v).length; }
 
 // ======================= CAPA DE DATOS =======================
 let DB = new Map(), USER = null, ROL = 'lector', api;
@@ -374,6 +380,12 @@ function diasHabiles(desde, hasta) { let n = 0; const d = new Date(desde + 'T12:
   for (; d <= h; d.setDate(d.getDate() + 1)) { const w = d.getDay(), iso = d.toISOString().slice(0, 10); if (w > 0 && w < 6 && !FERIADOS.includes(iso)) n++; } return n; }
 const fechaComp = p => p.completado_en || (p.estado_captura === 'COMPLETO' ? p.actualizado_en : '') || '';
 $('#btnLote').onclick = () => { LOTE_ON = true; SHOWN = 60; renderLista(); };
+$('#btnRevRobot').onclick = () => {
+  const list = [...DB.values()].filter(p => SUG.has(p.folio) && sugPendientes(p) && p.estado_captura !== 'COMPLETO')
+    .sort(prioridad).map(p => p.folio);
+  if (!list.length) return toast(SUG.size ? 'No hay sugerencias pendientes' : 'Primero carga las sugerencias del robot en Ajustes');
+  QUEUE = { list, i: 0 }; abrir(list[0]); window.scrollTo(0, 0);
+};
 $('#btnTodos').onclick = () => { LOTE_ON = false; SHOWN = 60; renderLista(); };
 $('#btnNuevoLote').onclick = () => { loteNuevo(); LOTE_ON = true; renderLista(); toast('Nuevo lote generado'); };
 function start() {
@@ -452,6 +464,8 @@ function abrir(folio) {
       <span class="mut">${p.actualizado_por ? 'Última edición: ' + esc(p.actualizado_por) + ' · ' + esc((p.actualizado_en || '').slice(0, 16).replace('T', ' ')) : 'Precargado de la lista de espera'}</span></div>
     ${KEY.has(p.folio) ? (k => `<div class="pend" style="background:#eef4fb;border-color:#b9cde3;color:var(--navy)"><b>${esc(k.nombre)}</b><br>NSS: ${esc(k.nss)} · CURP: ${esc(k.curp)}${k.texto ? `<br><span class="mut">Notas de la lista: ${esc(k.texto)}</span>` : ''}<br><span class="mut">Solo visible en este dispositivo; no se guarda en la nube.</span></div>`)(KEY.get(p.folio)) : '<p class="mut">Sin llave local: carga LLAVE_FOLIOS_tesis.json en Ajustes para ver nombre, NSS y CURP.</p>'}
     ${pend.length ? `<div class="pend"><b>Pendientes de la depuración:</b><br>${pend.map(esc).join('<br>')}</div>` : ''}
+    ${SUG.has(p.folio) && ROL !== 'lector' ? `<div class="sug" style="font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">🤖 <b>${sugPendientes(p)}</b> sugerencia(s) distintas de lo capturado. Revisa la evidencia bajo cada campo y luego:
+      <button class="btn sm" id="acepTodas">Aceptar todas</button>${QUEUE ? `<span class="mut">Revisión rápida: ${QUEUE.i + 1} de ${QUEUE.list.length}</span><button class="btn sec sm" id="qSaltar">Saltar →</button><button class="btn sec sm" id="qSalir">Salir</button>` : ''}</div>` : ''}
     <div id="avisos"></div>
     ${secs.map(s => `<h2 style="margin-top:14px">${esc(s)}</h2><div class="grid">${F.filter(f => f[4] === s).map(f => campo(f, p)).join('')}</div>`).join('')}
     <div class="sticky-save">${ROL === 'lector' ? '<span class="mut">Solo consulta</span>' :
@@ -460,6 +474,9 @@ function abrir(folio) {
   $('#volver').onclick = () => show('lista');
   document.querySelectorAll('#v-form [data-k]').forEach(el => el.addEventListener('input', () => { CUR[el.dataset.k] = el.value; refrescar(); }));
   if (ROL !== 'lector') { $('#g1').onclick = () => guardar(false); $('#g2').onclick = () => guardar(true); }
+  const at = document.querySelector('#acepTodas'); if (at) at.onclick = () => { document.querySelectorAll('#v-form [data-acep]').forEach(b => b.click()); toast('Sugerencias aceptadas: revisa y pulsa Guardar'); };
+  const qs = document.querySelector('#qSaltar'); if (qs) qs.onclick = () => siguienteCola();
+  const qx = document.querySelector('#qSalir'); if (qx) qx.onclick = () => { QUEUE = null; show('lista'); renderLista(); };
   document.querySelectorAll('#v-form [data-acep]').forEach(b => b.onclick = () => {
     const k = b.dataset.acep, sg = SUG.get(CUR.folio)[k], el = document.querySelector(`#v-form [data-k="${k}"]`); if (!el) return;
     el.value = sg.v; CUR[k] = sg.v;
@@ -487,7 +504,16 @@ async function guardar(completo) {
   } else if (!p.estado_captura || p.estado_captura === 'PENDIENTE') p.estado_captura = 'EN PROCESO';
   const cambios = {}; F.forEach(([k]) => { if ((prev[k] ?? '') !== (p[k] ?? '')) cambios[k] = [prev[k] ?? '', p[k] ?? '']; });
   p.actualizado_por = USER.email; p.actualizado_en = new Date().toISOString(); if (p.origen === 'precarga') p.origen = 'precarga+captura';
-  await api.save(p, cambios); toast('Guardado'); show('lista');
+  await api.save(p, cambios); toast('Guardado');
+  if (QUEUE) return siguienteCola();
+  show('lista');
+}
+function siguienteCola() {
+  if (!QUEUE) return show('lista');
+  QUEUE.i++;
+  while (QUEUE.i < QUEUE.list.length && !sugPendientes(DB.get(QUEUE.list[QUEUE.i]) || {})) QUEUE.i++;
+  if (QUEUE.i >= QUEUE.list.length) { QUEUE = null; toast('Revisión rápida terminada'); show('lista'); renderLista(); return; }
+  abrir(QUEUE.list[QUEUE.i]); window.scrollTo(0, 0);
 }
 
 function renderResumen() {
@@ -551,6 +577,23 @@ $('#sugFile').onchange = async e => {
     await sugGuardar(obj); await sugCargar(); e.target.value = '';
     $('#sugMsg').textContent = `Listo: sugerencias para ${n} folios (${v0} valores). Ábrelos desde la lista para revisarlas.`;
   } catch { $('#sugMsg').textContent = 'Archivo no válido: debe ser anexo1_sugerido_robot.csv.'; }
+};
+$('#sugObj').onclick = async () => {
+  if (!SUG.size) return toast('Primero carga las sugerencias del robot');
+  const fus = []; let n = 0;
+  for (const [folio, o] of SUG) {
+    const p = DB.get(folio); if (!p || p.estado_captura === 'COMPLETO') continue;
+    const q = { ...p }; const puestos = [];
+    SUG_OBJ.forEach(k => { if (o[k] && o[k].v && !(q[k] ?? '')) { q[k] = o[k].v; puestos.push(k); } });
+    if (!puestos.length) continue;
+    q.auto_robot = [...new Set([...(q.auto_robot || []), ...puestos])];
+    if (!q.estado_captura || q.estado_captura === 'PENDIENTE') q.estado_captura = 'EN PROCESO';
+    q.actualizado_por = USER.email; q.actualizado_en = new Date().toISOString();
+    fus.push(q); n += puestos.length;
+  }
+  if (!fus.length) return toast('No había campos objetivos vacíos por llenar');
+  if (!confirm(`Se llenarán ${n} campos vacíos en ${fus.length} pacientes (sexo, nacimiento, RENAPO, último contacto). ¿Continuar?`)) return;
+  await api.bulk(fus); toast(`Listo: ${n} campos en ${fus.length} pacientes`); renderLista();
 };
 $('#sugDel').onclick = async () => { if (confirm('¿Borrar las sugerencias del robot de este dispositivo?')) { await sugBorrar(); toast('Sugerencias borradas'); } };
 $('#imp').onchange = async e => {
